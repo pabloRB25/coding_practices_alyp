@@ -120,7 +120,9 @@ if (existsSync(globalDir)) {
     [join(globalDir, 'scripts', 'chequeo-semanal.sh'), join(target, 'scripts', 'chequeo-semanal.sh')],
   ];
   for (const [src, dst] of scriptsGlobal) if (existsSync(src)) place(src, dst, 'file');
-  if (!isWin && mode === 'copy') {
+  // También en --link: chmodSync sigue el symlink y marca el script del repo. settings.json
+  // invoca guarda-plan.sh directo; sin +x cada Bash muestra "hook failed: Permission denied".
+  if (!isWin) {
     for (const [, dst] of scriptsGlobal) {
       try { chmodSync(dst, 0o755); } catch { /* noop */ }
     }
