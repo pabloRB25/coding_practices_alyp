@@ -1,5 +1,32 @@
 # Changelog
 
+## v3.4.0 — 2026-12-02
+
+### Principios de diseño de código y datos como base de todo desarrollo
+
+Tipos de datos, idempotencia, contextos, polimorfismo, rendimiento y duplicación
+estaban repartidos o no existían en los estándares. Ahora son una sección
+agnóstica que todos los agentes ven y que el revisor audita en cada diff.
+
+- **`engineering-baseline` → v1.1**: nueva §12 *Diseño de código y datos*
+  (tipos, entradas y parámetros, idempotencia y concurrencia, contextos y
+  recursos, polimorfismo y reutilización, rendimiento, evolución del esquema,
+  cumplimiento en el gate). Fuentes pasa a §13; la Definition of Done suma el
+  ítem *Diseño*.
+- **Regla global `global/rules/principios-diseno.md`, nueva**: resumen operativo
+  que Claude Code carga al tocar código, SQL o migraciones en cualquier repo.
+- **`implementador`** aplica §12 aunque el plan no lo mencione; **`revisor`**
+  aplica su checklist a todo diff con código o esquema.
+- **`global/CLAUDE.md`**: puntero a §12 y a la regla.
+- **Revisión del consultor (Fable) antes del merge**: corrige contradicciones
+  (tipo nativo contra intercambio ISO 8601; "no revalidar" contra defensa en
+  profundidad; idempotencia MUST contra el SHOULD de §05, que ahora remite a
+  §12), acota reglas que prohibían de más (pools y caches, telemetría en
+  lecturas), cambia el control de duplicación de textual a "lo derivable no
+  produce diff" y suma futuros en hora local con zona, moneda y redondeo, sin
+  centinelas, escritura doble prohibida (outbox), plazo y cancelación, E/S
+  por lote, orden determinista al paginar y refactor separado del cambio.
+
 ## v3.3.0 — 2026-11-10
 
 ### El avance de una corrida se ve en cualquier proyecto y ventana

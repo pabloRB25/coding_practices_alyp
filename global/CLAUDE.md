@@ -49,7 +49,7 @@
 - Planes: loop de `alyp-exec`, roles en `contracts/execution.md` vía `subagent-driven-development`; `executing-plans` solo a pedido; nunca el agente `Plan`.
 - Explorar repos Alyp → `explorador`, no `Explore`. Review y carriles: tablas de `devstral-orchestration`.
 - `frontend-design` se subordina al design system del repo salvo greenfield. `verify` delega en `qa/flujos/`.
-- Arquitectura → `architecture-standards` + `contracts/engineering-baseline.md`; decisión de una vía = ADR en `docs/adr/`.
+- Arquitectura → `architecture-standards` + `contracts/engineering-baseline.md` (§12 diseño de código); una vía = ADR en `docs/adr/`.
 - Legacy → `guides/remediacion-legacy.md` (auditar antes de tocar). Evidencia: canónica en `contracts/qa-standard.md`.
 - Ante `/graphify`, primero el skill graphify.
 - Código muerto se borra, nunca se comenta ni se archiva; si un cambio deja código sin referencias, eliminalo en el mismo PR.

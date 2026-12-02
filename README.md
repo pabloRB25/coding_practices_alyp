@@ -24,8 +24,8 @@ cada proyecto: se instala (skills) o se referencia (manifiesto), y el
 
 ```
 1. contracts/                         ← invariantes agnósticos, versionados
-   code-standard · qa-standard · logging-standard · orchestration
-   env-vars · manifest · evidencia.schema.json
+   engineering-baseline · code-standard · qa-standard · logging-standard
+   orchestration · env-vars · manifest · evidencia.schema.json
    → el "qué" y el "por qué"; nunca nombran un producto concreto
    → aceptación agnóstica: condiciones verificables por cualquier perfil
 
@@ -136,6 +136,7 @@ el sello de versión del contrato y, si corresponde, `contracts/standards.exampl
 ```
 coding_practices_alyp/
 ├── contracts/                      # invariantes agnósticos (capa 1)
+│   ├── engineering-baseline.md     # línea base MUST/SHOULD; §12 diseño de código y datos
 │   ├── code-standard.md
 │   ├── qa-standard.md
 │   ├── logging-standard.md
