@@ -1,4 +1,4 @@
-# Contrato: línea base de ingeniería (engineering-baseline v1)
+# Contrato: línea base de ingeniería (engineering-baseline v1.1)
 
 Línea base **genérica y agnóstica de stack** que todo proyecto y todo agente
 debe cumplir. Vocabulario RFC 2119 (MUST/SHOULD/MAY). Los skills `alyp-*` son
@@ -317,8 +317,9 @@ de Google, Microsoft y Zalando, y la semántica HTTP estándar.
   offset), y las APIs públicas deben aplicar **rate limiting** y cuotas
   (OWASP API4: Unrestricted Resource Consumption).
 - **SHOULD** — Soportar **idempotency keys** en operaciones de
-  creación/pago para reintentos seguros. Ofrecer **filtrado, orden y
-  selección de campos** de forma estandarizada.
+  creación/pago para reintentos seguros (MUST en los casos de §12
+  *Idempotencia*). Ofrecer **filtrado, orden y selección de campos** de
+  forma estandarizada.
 - **SHOULD** — **Evolución compatible:** agregar campos opcionales, nunca
   eliminar/renombrar los existentes dentro de una versión. Marcar como
   *deprecated* con periodo de gracia y comunicación.
@@ -611,13 +612,228 @@ Pull Request.
 - [ ] **Documentado:** README/CHANGELOG/ADR actualizados según el cambio.
 - [ ] **Versionado:** Conventional Commit; impacto de versión (SemVer) correcto.
 - [ ] **Reversible:** se puede desplegar y revertir sin dejar estado inconsistente.
+- [ ] **Diseño:** tipos nativos, entradas validadas en el borde, idempotencia y concurrencia resueltas, recursos liberados, sin conocimiento duplicado (§12).
 
 > **Cómo adoptarlo.** Pega la Definition of Done como plantilla de PR en tu
 > repositorio, copia el checklist de cada sección al `AGENTS.md`, y convierte
 > los `MUST` en reglas bloqueantes de CI donde sea automatizable (linters,
 > escaneo de secretos, SCA, tests, validación de OpenAPI).
 
-## 12 Fuentes y estándares de referencia
+## 12 Diseño de código y datos
+
+Principios base de todo desarrollo, agnósticos de lenguaje, motor de datos y
+plataforma. Complementan §02 (arquitectura), §03 (base de datos) y §05 (APIs)
+sin repetirlos: donde una regla ya vive allá, aquí solo se cita o se
+generaliza. Cada regla se puede auditar en un diff o con un test.
+
+### Tipos de datos
+
+- **MUST** — Cada dato se guarda y se manipula con su **tipo nativo**:
+  fecha como fecha, número como número, booleano como booleano. Prohibido
+  guardar o procesar como texto un dato que tiene tipo propio.
+- **MUST** — **Intercambio en formato estándar:** cuando el formato de
+  transporte no tiene el tipo, el dato viaja en su representación estándar y
+  se convierte al tipo nativo en el borde (ver *Convertir en el borde*):
+  fechas ISO 8601 con desplazamiento explícito, texto UTF-8, decimales con
+  punto y sin separador de miles. Los importes y los enteros que exceden el
+  rango seguro del formato viajan como texto decimal o como entero de unidad
+  mínima, nunca como número de punto flotante.
+- **MUST** — Un **instante** (cuándo ocurrió algo) se guarda sin ambigüedad,
+  normalizado a UTC; una **fecha de calendario** (vencimiento, nacimiento) no
+  lleva hora ni zona. Un **momento futuro pactado en hora local** (turno,
+  recordatorio, recurrencia) guarda hora local + identificador de zona, no
+  UTC: las reglas de zona cambian. La zona del usuario se aplica solo al
+  presentar.
+- **MUST** — **Dinero** en decimal exacto o en entero de la unidad mínima de
+  su moneda, siempre junto a su **código de moneda**. Prohibido el punto
+  flotante para importes. El redondeo ocurre en un único punto con regla
+  declarada.
+- **MUST** — Los **conjuntos cerrados** (estados, tipos, categorías) se
+  modelan como enumeración o catálogo con integridad referencial, nunca como
+  texto libre.
+- **MUST** — **Estados ilegales irrepresentables:** obligatorio por defecto
+  (lo opcional es la excepción justificada); rangos y formatos restringidos
+  en la capa de datos además del código (§03 *Modelado e integridad*); los
+  estados mutuamente excluyentes se modelan como variantes con sus propios
+  campos, no como banderas y opcionales combinables.
+- **MUST** — **Sin valores centinela:** la ausencia se representa como
+  ausencia (nulo u opcional), nunca con `-1`, `0`, texto vacío, `"N/A"` o una
+  fecha imposible. Ausente, vacío y cero son tres cosas distintas.
+- **SHOULD** — El tamaño del tipo sigue el **rango previsto**, no el actual:
+  un identificador que puede crecer nace en entero grande u opaco.
+- **SHOULD** — Cuando el tipo no lleva la unidad, el **nombre la declara**
+  (`duracion_ms`, `monto_centavos`, `peso_kg`).
+- **SHOULD** — **Tipos semánticos** para identificadores y magnitudes: el ID
+  de una entidad no se puede pasar donde va el de otra.
+- **SHOULD** — El texto que se compara o debe ser único (correos, códigos,
+  nombres de usuario) se **normaliza** antes de guardarse (forma Unicode
+  canónica, espacios recortados) y se compara con la sensibilidad a
+  mayúsculas que defina el dominio.
+
+### Entradas, parámetros y configuración
+
+- **MUST** — **Convertir en el borde, confiar en el tipo:** toda entrada
+  externa (usuario, otro sistema, archivo, cola, configuración) se valida y
+  se convierte a tipos confiables una sola vez, al entrar (§05 *Robustez*,
+  `code-standard` I5). Las capas internas reciben el tipo ya convertido,
+  nunca el dato crudo. Las restricciones de la capa de datos (§03) y los
+  controles de seguridad (§06) se mantienen: no son revalidación.
+- **MUST** — Nunca construir **instrucciones concatenando datos**:
+  consultas, comandos de shell, plantillas y expresiones reciben los datos
+  por el mecanismo de parámetros del intérprete (generaliza §03 sobre SQL).
+  Donde ese mecanismo no existe (rutas de archivo, identificadores,
+  direcciones), el dato se valida contra una lista de permitidos o se
+  canonicaliza y se verifica contra una base fija.
+- **MUST** — **Todo parametrizado:** lo que varía por entorno, cliente o
+  tenant vive en configuración, nunca en el código; lo que no varía es una
+  constante con nombre definida una sola vez (§08 prohíbe los números
+  mágicos). Umbrales, plazos, límites y direcciones nunca aparecen como
+  literales en la lógica.
+- **MUST** — La **configuración se valida al arrancar**; si falta un valor o
+  es inválido, el proceso no inicia (*fail fast*).
+
+### Idempotencia y concurrencia
+
+- **MUST** — Toda operación con efectos que puede repetirse desde afuera
+  (webhook, cobro, envío, alta) es **idempotente**: por naturaleza (fijar un
+  valor, borrar) o con una **clave de idempotencia** respaldada por una
+  restricción de unicidad en los datos. La garantía es la restricción, no un
+  chequeo en el código. La clave tiene alcance por emisor y vigencia
+  definida, y su repetición devuelve el resultado original. Concreta la
+  regla de reintentos de §02 y eleva a MUST el SHOULD de §05 para estas
+  operaciones.
+- **MUST** — **Crear o actualizar de forma atómica.** Prohibido "consultar
+  si existe y después escribir" (*check-then-act*) sin bloqueo: deja una
+  carrera entre los dos pasos.
+- **MUST** — Los consumidores de mensajes y trabajos asumen **entrega al
+  menos una vez**: procesar dos veces el mismo mensaje da el mismo resultado.
+- **MUST** — Las **lecturas no modifican el estado de dominio** (generaliza
+  §05 sobre métodos seguros). Telemetría, auditoría y llenado de cache no
+  cuentan como efecto.
+- **MUST** — La escritura concurrente sobre un mismo recurso tiene **control
+  explícito**: optimista con número de versión o pesimista con bloqueo.
+  "El último que escribe gana" solo como decisión documentada.
+
+### Contextos y recursos
+
+- **MUST** — **Transacciones cortas y de alcance explícito.** Prohibida la
+  E/S hacia sistemas externos (red, colas, APIs) dentro de una transacción
+  abierta.
+- **MUST** — **Cambio de estado + efecto externo sin escritura doble:**
+  cuando un cambio debe disparar un efecto externo (mensaje, llamada,
+  notificación), la intención se registra en la misma transacción que el
+  cambio y se entrega después, con reintentos. Prohibido escribir en dos
+  sistemas esperando que ambos tengan éxito.
+- **MUST** — Todo **recurso adquirido se libera** (conexiones, archivos,
+  bloqueos, suscripciones) con un mecanismo que lo garantice aun ante error.
+- **MUST** — Sin **estado mutable a nivel de proceso** que guarde datos de
+  una petición, usuario o tenant. Solo se admite estado de proceso para
+  infraestructura (pools, caches con invalidación definida).
+- **MUST** — El **contexto de ejecución** (traza, identidad, tenant, plazo)
+  viaja por un único mecanismo del proyecto, se establece una vez en el
+  borde y nunca se reconstruye ni se lee de un global mutable.
+- **MUST** — **Plazo y cancelación se propagan:** cuando la operación de
+  origen vence o se cancela, el trabajo derivado (consultas, llamadas,
+  subtareas) se cancela. Ninguna tarea queda huérfana.
+
+### Diseño, polimorfismo y reutilización
+
+- **MUST** — **Tratamiento exhaustivo de variantes:** agregar una variante
+  nueva sin manejarla falla en compilación o en test, no en producción.
+  Prohibida la rama por defecto que absorbe en silencio una variante
+  desconocida: la rama por defecto falla.
+- **MUST** — En los datos, prohibidas las **referencias polimórficas
+  genéricas** (par "tipo + id" sin integridad referencial). Alternativas:
+  una referencia por destino con una restricción que exija exactamente una,
+  o una entidad base común.
+- **MUST** — **Errores explícitos:** ninguno se silencia (`code-standard`
+  I8). El error esperado (regla de negocio) lleva un código de dominio
+  estable (I5) y es parte del contrato de la operación; la falla (defecto o
+  infraestructura) se propaga con su causa hasta un único punto de manejo.
+  No se usa uno para representar al otro.
+- **MUST** — **Una sola fuente de verdad** por regla de negocio, constante o
+  definición. Lo que se puede derivar se deriva o se genera (tipos desde el
+  esquema, `code-standard` I5); no se escribe a mano en dos lugares. Lo que
+  se evita es duplicar *conocimiento*, no texto: la misma regla escrita en
+  dos lugares se unifica en la primera repetición; la similitud estructural
+  espera a la *regla de tres*.
+- **MUST** — **El código muerto se borra** en el mismo cambio que lo deja
+  sin referencias; no se comenta ni se archiva.
+- **SHOULD** — **Composición sobre herencia.** Las jerarquías de más de dos
+  niveles requieren justificación.
+- **SHOULD** — **Despacho polimórfico o mapa de estrategias** en lugar de
+  condicionales por tipo repetidos en varios lugares.
+- **SHOULD** — **Núcleo puro, efectos en los bordes** (concreta la
+  separación de capas de §02): la lógica de negocio vive en funciones sin
+  E/S, reloj ni aleatoriedad; esos efectos se inyectan.
+- **SHOULD** — **Inmutabilidad por defecto:** los valores y estructuras que
+  cruzan funciones no se modifican en el lugar; la mutación es local y
+  explícita.
+- **SHOULD** — **Regla de tres:** la similitud estructural se abstrae a la
+  tercera repetición. Una abstracción que acumula banderas y casos
+  especiales se deshace: es peor que la duplicación.
+- **SHOULD** — **Refactor separado del cambio de comportamiento:** van en
+  cambios distintos; un refactor no modifica las aserciones de los tests
+  existentes.
+- **SHOULD** — Los tests verifican **comportamiento por la interfaz
+  pública**, no la implementación: un refactor interno no debería romperlos.
+
+### Rendimiento
+
+- **MUST** — **Límites explícitos** en todo lo que crece: tamaño de entrada
+  y de respuesta, concurrencia, tiempo de espera (este último, §02;
+  paginación y cuotas, §05).
+- **MUST** — **Sin E/S por elemento dentro de un bucle:** las consultas y
+  llamadas remotas sobre una colección se hacen por lote (generaliza el N+1
+  de §03 a cualquier sistema externo).
+- **MUST** — **Cache solo con invalidación definida** (por tiempo o por
+  evento) y documentada. Sin estrategia de invalidación no hay cache.
+- **SHOULD** — **Medir antes de optimizar:** toda optimización que agrega
+  complejidad cita la medición que la justifica.
+- **SHOULD** — **Paginación por cursor** en colecciones grandes o que
+  crecen; la paginación por desplazamiento solo en colecciones acotadas.
+  Toda paginación tiene un orden total determinista (con desempate por un
+  campo único).
+- **SHOULD** — Los conjuntos grandes o sin cota se procesan **en flujo o por
+  lotes**, no cargados enteros en memoria.
+- **SHOULD** — El trabajo lento o pesado sale del camino de la petición
+  (colas, procesamiento asíncrono).
+
+### Evolución de esquemas
+
+- **MUST** — Los cambios de esquema de datos, mensajes y eventos persistidos
+  son **compatibles hacia atrás** y se hacen en pasos desplegables por
+  separado (*expand/contract*): agregar lo nuevo → migrar datos y lectores →
+  retirar lo viejo. Ningún cambio rompe la versión que está en producción.
+
+### Cumplimiento
+
+- **MUST** — Cada `MUST` automatizable de esta sección tiene un control en el
+  **gate único** del repo (`contracts/code-standard.md` I2). Lo que no se
+  puede automatizar entra en el checklist de revisión.
+
+| Regla | Control (tipo, no producto) |
+|---|---|
+| Variantes exhaustivas | Verificador de tipos en modo estricto |
+| Literales en la lógica, errores silenciados, concatenación | Linter con reglas en modo error |
+| Tipos nativos, referencias polimórficas, expand/contract | Analizador de migraciones y de esquemas |
+| Una sola fuente de verdad | Regenerar lo derivado no produce diff; detector de duplicación como señal para la revisión |
+| Código muerto | Detector de exports y archivos sin uso |
+| Idempotencia | Test que ejecuta la operación dos veces y compara el estado |
+| Concurrencia | Test con escrituras simultáneas sobre el mismo recurso |
+
+**Checklist — Diseño de código y datos**
+- [ ] Tipos nativos; intercambio estándar; instantes en UTC y futuros locales con zona; dinero exacto con moneda; sin centinelas.
+- [ ] Entradas convertidas en el borde; nada concatenado; todo parametrizado; configuración validada al arrancar.
+- [ ] Operaciones repetibles idempotentes (naturaleza o clave + unicidad); sin check-then-act; lecturas sin efectos de dominio.
+- [ ] Escritura concurrente con control explícito; efecto externo registrado en la transacción.
+- [ ] Transacciones cortas sin E/S externa; recursos liberados; contexto único con plazo y cancelación.
+- [ ] Variantes exhaustivas sin rama por defecto silenciosa; sin referencias polimórficas genéricas; errores esperados con código.
+- [ ] Una sola fuente de verdad; lo derivable, derivado; sin código muerto.
+- [ ] Límites explícitos; sin E/S por elemento en bucle; cache con invalidación; optimizaciones medidas.
+- [ ] Esquemas de datos, mensajes y eventos evolucionan con expand/contract.
+
+## 13 Fuentes y estándares de referencia
 
 **Seguridad**
 - [OWASP Top 10 — 2021 (Web Application Security Risks)](https://owasp.org/Top10/2021/)
@@ -645,3 +861,16 @@ Pull Request.
 Handbook generado el 17 de julio de 2026. Documento vivo: revisa las fuentes
 originales para las versiones más recientes, ya que OWASP, NIST e IETF se
 actualizan periódicamente.
+
+## Enmiendas
+
+- **v1.1 (2026-12-02)** — Nueva §12 *Diseño de código y datos* (tipos de
+  datos, entradas y parámetros, idempotencia y concurrencia, contextos y
+  recursos, polimorfismo y reutilización, rendimiento, evolución de esquemas
+  y su cumplimiento en el gate). Fuentes pasa a §13 y la Definition of Done
+  suma el ítem *Diseño*. Cambio aditivo salvo un punto: eleva a MUST el
+  SHOULD de §05 sobre claves de idempotencia para operaciones con efectos
+  repetibles desde afuera. Generaliza sin modificar §03 (parametrización,
+  N+1), §05 (validación en el borde, métodos seguros) y §08 (números
+  mágicos). Revisada por el consultor antes del merge. Resumen operativo para
+  los agentes en `global/rules/principios-diseno.md`.
